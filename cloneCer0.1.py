@@ -18,16 +18,14 @@ except ImportError:
 # ==========================================
 def fix_thai_text(text):
     """
-    จัดตำแหน่งสระและวรรณยุกต์ภาษาไทยให้ถูกต้อง (แก้ปัญหาสระจม/ลอย)
-    โดยแทนที่ด้วยอักขระพิเศษ (PUA) ที่ฟอนต์ภาษาไทยส่วนใหญ่รองรับ
+    จัดตำแหน่งสระและวรรณยุกต์สำหรับ 'ฟอนต์รุ่นเก่า' (ใช้รหัส PUA)
     """
     if not isinstance(text, str):
         return str(text) if pd.notna(text) else ""
         
-    # กลุ่มวรรณยุกต์ปกติ ่ ้ ๊ ๋ ์
     tone_marks = ['\u0e48', '\u0e49', '\u0e4a', '\u0e4b', '\u0e4c']
     
-    # 1. วรรณยุกต์ที่ตามหลังสระบน (ต้องดันวรรณยุกต์ขึ้นไปอีกระดับ)
+    # 1. วรรณยุกต์ที่ตามหลังสระบน
     upper_vowels = ['\u0e31', '\u0e34', '\u0e35', '\u0e36', '\u0e37', '\u0e4d']
     high_tone_marks = ['\uf713', '\uf714', '\uf715', '\uf716', '\uf717']
     
@@ -35,7 +33,7 @@ def fix_thai_text(text):
         for vowel in upper_vowels:
             text = text.replace(vowel + tone, vowel + high_tone_marks[i])
     
-    # 2. วรรณยุกต์ที่ตามหลัง ป ฝ ฟ (ต้องเลี้ยวซ้ายหลบหางพยัญชนะ)
+    # 2. วรรณยุกต์ที่ตามหลัง ป ฝ ฟ
     tall_consonants = ['ป', 'ฝ', 'ฟ']
     left_tone_marks = ['\uf70a', '\uf70b', '\uf70c', '\uf70d', '\uf70e']
     
@@ -43,10 +41,10 @@ def fix_thai_text(text):
         for cons in tall_consonants:
             text = text.replace(cons + tone, cons + left_tone_marks[i])
             
-    # 3. จัดการสระอำ (นิคหิต + สระอา)
+    # 3. สระอำ
     text = text.replace('\u0e4d\u0e32', '\u0e33')
     
-    # 4. จัดการ ญ และ ฐ เมื่อมีสระล่าง (ตัดฐานออกเพื่อไม่ให้ซ้อนกัน)
+    # 4. ญ และ ฐ เมื่อมีสระล่าง
     text = text.replace('ญุ', '\uf70fุ').replace('ญู', '\uf70fู').replace('ญฺ', '\uf70fฺ')
     text = text.replace('ฐุ', '\uf700ุ').replace('ฐู', '\uf700ู').replace('ฐฺ', '\uf700ฺ')
     
@@ -66,13 +64,13 @@ def get_font(size):
 def sanitize_filename(name):
     return re.sub(r'[<>:"/\\|?*]', '_', str(name)).strip() or "certificate"
 
-def render_certificate(template_img, texts, row_data=None):
+def render_certificate(template_img, texts, row_data=None, font_version="ใหม่"):
     img = template_img.copy()
-    # แปลงเป็น RGB เสมอ เพื่อให้รองรับการเซฟเป็น JPG และ PDF
     if img.mode != 'RGB':
         img = img.convert('RGB')
 
     draw = ImageDraw.Draw(img)
+    is_new_font = font_version == "ใหม่"
 
     for txt in texts:
         if txt['type'] == 'static':
@@ -86,19 +84,32 @@ def render_certificate(template_img, texts, row_data=None):
 
         if not content: continue
 
-        # === เรียกใช้ฟังก์ชันแก้สระภาษาไทย ===
-        content = fix_thai_text(content)
+        # ถ้าเป็นฟอนต์เก่า ให้ใช้โค้ดดัดแปลง PUA ถ้าเป็นฟอนต์ใหม่ไม่ต้องแปลง
+        if not is_new_font:
+            content = fix_thai_text(content)
 
         font = get_font(txt['size'])
         
-        # 1. ให้โปรแกรมวัดความกว้างของข้อความนั้นๆ ก่อน (หน่วยเป็นพิกเซล)
-        text_width = draw.textlength(content, font=font)
+        # วัดขนาดความกว้าง (ถ้าฟอนต์ใหม่ ให้ส่ง parameter language="th" ไปด้วย)
+        if is_new_font:
+            try:
+                text_width = draw.textlength(content, font=font, language="th")
+            except TypeError: # กันเหนียวเผื่อระบบ Pillow เวอร์ชั่นเก่าเกินไป
+                text_width = draw.textlength(content, font=font)
+        else:
+            text_width = draw.textlength(content, font=font)
 
-        # 2. คำนวณหาจุด X ทางซ้ายสุด (เอาพิกัดแกน X ที่คลิกไว้ ลบด้วย ครึ่งหนึ่งของความกว้างข้อความ)
+        # หาจุด X ทางซ้ายสุดเพื่อให้ข้อความอยู่กึ่งกลางพอยน์ที่คลิก
         start_x = txt['x'] - (text_width / 2)
 
-        # 3. สั่งวาดข้อความ โดยเริ่มจากจุด start_x ที่คำนวณได้
-        draw.text((start_x, txt['y']), content, fill=txt['color'], font=font, anchor="ls")
+        # วาดข้อความ
+        if is_new_font:
+            try:
+                draw.text((start_x, txt['y']), content, fill=txt['color'], font=font, anchor="ls", language="th")
+            except TypeError:
+                draw.text((start_x, txt['y']), content, fill=txt['color'], font=font, anchor="ls")
+        else:
+            draw.text((start_x, txt['y']), content, fill=txt['color'], font=font, anchor="ls")
         
     return img
 
@@ -131,8 +142,14 @@ with st.sidebar:
     else:
         st.warning("⚠️ แนะนำให้อัปโหลดไฟล์ .ttf เพื่อให้ปรับขนาด/แสดงภาษาไทยได้")
 
+    # ตัวเลือกรูปแบบฟอนต์
+    font_version = st.radio("ชนิดฟอนต์ (แก้ปัญหาสระลอย/กลายเป็นสี่เหลี่ยม)", 
+                            ["ใหม่", "เก่า"], 
+                            format_func=lambda x: "ฟอนต์รุ่นใหม่ (มาตรฐาน OpenType)" if x == "ใหม่" else "ฟอนต์รุ่นเก่า (ระบบ PUA ดั้งเดิม)")
+    st.session_state.font_version = font_version
+
     # 3. Data
-    data_file = st.file_uploader("3. รายชื่อ (ไฟล์ Excel/CSV)  ", type=['xlsx', 'xls', 'csv'])
+    data_file = st.file_uploader("3. รายชื่อ (ไฟล์ Excel/CSV)", type=['xlsx', 'xls', 'csv'])
     if data_file:
         if data_file.name.endswith('.csv'):
             st.session_state.data = pd.read_csv(data_file)
@@ -220,7 +237,8 @@ if st.session_state.texts:
         row_idx = st.number_input("ดูตัวอย่างแถวที่:", 0, max(0, len(st.session_state.data)-1), 0)
         preview_row = st.session_state.data.iloc[row_idx].to_dict()
     
-    preview_img = render_certificate(st.session_state.template, st.session_state.texts, preview_row)
+    # ส่งค่า font_version ไปประมวลผลตอนวาดพรีวิว
+    preview_img = render_certificate(st.session_state.template, st.session_state.texts, preview_row, st.session_state.font_version)
     st.image(preview_img, width=650)
 else:
     st.info("ตั้งค่าข้อความด้านบนก่อนครับ")
@@ -239,10 +257,9 @@ if 'data' in st.session_state and st.session_state.texts:
         with st.spinner("กำลังสร้างไฟล์เกียรติบัตร..."):
             with zipfile.ZipFile(zip_buffer, 'w') as zf:
                 for idx, row in st.session_state.data.iterrows():
-                    final_img = render_certificate(st.session_state.template, st.session_state.texts, row.to_dict())
+                    final_img = render_certificate(st.session_state.template, st.session_state.texts, row.to_dict(), st.session_state.font_version)
                     img_io = BytesIO()
                     
-                    # กำหนด Format ในการเซฟของ Pillow
                     pil_format = "JPEG" if export_format == "JPG" else export_format
                     final_img.save(img_io, format=pil_format, resolution=300.0)
                     
