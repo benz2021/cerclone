@@ -90,11 +90,15 @@ def render_certificate(template_img, texts, row_data=None, font_version="ให�
 
         font = get_font(txt['size'])
         
-        # วัดขนาดความกว้าง (ถ้าฟอนต์ใหม่ ให้ส่ง parameter language="th" ไปด้วย)
+        # === แทนที่โค้ดช่วงวัดขนาดและวาดข้อความด้วยโค้ดชุดนี้ ===
+        
+        # วัดขนาดความกว้าง
         if is_new_font:
             try:
+                # ลองใช้ระบบจัดเรียงสระแบบใหม่
                 text_width = draw.textlength(content, font=font, language="th")
-            except TypeError: # กันเหนียวเผื่อระบบ Pillow เวอร์ชั่นเก่าเกินไป
+            except Exception: 
+                # ถ้าเซิร์ฟเวอร์ไม่รองรับ (เกิด KeyError, TypeError ฯลฯ) ให้ใช้แบบธรรมดา
                 text_width = draw.textlength(content, font=font)
         else:
             text_width = draw.textlength(content, font=font)
@@ -106,11 +110,10 @@ def render_certificate(template_img, texts, row_data=None, font_version="ให�
         if is_new_font:
             try:
                 draw.text((start_x, txt['y']), content, fill=txt['color'], font=font, anchor="ls", language="th")
-            except TypeError:
+            except Exception:
                 draw.text((start_x, txt['y']), content, fill=txt['color'], font=font, anchor="ls")
         else:
-            draw.text((start_x, txt['y']), content, fill=txt['color'], font=font, anchor="ls")
-        
+            draw.text((start_x, txt['y']), content, fill=txt['color'], font=font, anchor="ls")        
     return img
 
 # ==========================================
